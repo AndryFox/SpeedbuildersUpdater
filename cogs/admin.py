@@ -19,7 +19,7 @@ class AdminCommands(commands.Cog):
         
         for old_name, new_name in database_utils.ALIASES_CACHE.items():
             # Saltiamo le voci "auto-riferite" create per la sicurezza delle maiuscole
-            if old_name == new_name.lower():
+            if old_name.lower() == new_name.lower():
                 continue
                 
             if not current_lower or current_lower in old_name.lower() or current_lower in new_name.lower():
@@ -84,10 +84,9 @@ class AdminCommands(commands.Cog):
                         n_name_lower, nuovo_nome
                     )
                 
-                # 3. LA MAGIA: Appiattisce la catena nel database!
-                # Cerca tutti i record che puntavano al vecchio nome e li aggiorna al nuovo
+                # 3. Appiattisce la catena ignorando maiuscole/minuscole
                 await conn.execute(
-                    "UPDATE Aliases SET new_name = $1 WHERE new_name = $2",
+                    "UPDATE Aliases SET new_name = $1 WHERE LOWER(new_name) = LOWER($2)",
                     nuovo_nome, v_name
                 )
                     
@@ -130,12 +129,12 @@ class AdminCommands(commands.Cog):
         v_name = vecchio_nome.lower().strip()
 
         async with database_utils.pool.acquire() as conn:
-            row = await conn.fetchrow("SELECT new_name FROM Aliases WHERE old_name = $1", v_name)
+            row = await conn.fetchrow("SELECT new_name FROM Aliases WHERE LOWER(old_name) = $1", v_name)
             if not row:
                 return await interaction.followup.send(f"⚠️ L'alias `{vecchio_nome}` non è presente nel database.", ephemeral=True)
             
             target_new_name = row['new_name']
-            await conn.execute("DELETE FROM Aliases WHERE old_name = $1", v_name)
+            await conn.execute("DELETE FROM Aliases WHERE LOWER(old_name) = $1", v_name)
 
         await database_utils.load_aliases()
         await rankings.trigger_ranking_update(self.bot)
@@ -239,7 +238,12 @@ class AdminCommands(commands.Cog):
                     # 2. Crea Alias automatico
                     await conn.execute(
                         "INSERT INTO Aliases (old_name, new_name) VALUES ($1, $2) ON CONFLICT (old_name) DO UPDATE SET new_name = $2",
-                        old_main_name.lower(), current_name
+                        current_name.lower(), current_name
+                    )
+                    # Appiattisce anche tutti i vecchi alias che puntavano a old_main_name
+                    await conn.execute(
+                        "UPDATE Aliases SET new_name = $1 WHERE LOWER(new_name) = LOWER($2)",
+                        current_name, old_main_name
                     )
                 changes_made = True
                 cambi_rilevati.append(f"`{old_main_name}` ➔ **{current_name}**")
