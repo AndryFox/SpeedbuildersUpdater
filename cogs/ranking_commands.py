@@ -33,7 +33,6 @@ class RankingCommands(commands.Cog):
             rows = await conn.fetch("SELECT DISTINCT player_name FROM WorldRecords")
             hof_rows = await conn.fetch("SELECT primo, secondo, terzo FROM tourney_hof")
 
-        # Dizionario con chiave minuscola per evitare duplicati (es. myyv vs Myyv)
         main_names_map = {}
 
         def add_resolved(name: str):
@@ -47,7 +46,6 @@ class RankingCommands(commands.Cog):
         for row in rows:
             add_resolved(row['player_name'])
 
-        # Risolviamo anche tutti i target della cache fino al nome finale
         for val in database_utils.ALIASES_CACHE.values():
             add_resolved(val)
 
@@ -62,7 +60,7 @@ class RankingCommands(commands.Cog):
             if not current_lower or current_lower in name.lower()
         ]
         return sorted(choices, key=lambda x: x.name.lower())[:25]
-
+    
     # --- COMANDI ADMIN SETUP ---
     @app_commands.command(name="setup_rankings", description="Send the initial WR Ranking message")
     @app_commands.default_permissions(administrator=True)
