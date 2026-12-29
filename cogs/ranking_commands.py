@@ -7,6 +7,7 @@ import config
 import database_utils
 import image_generator
 import ui_components
+import time
 
 # Importiamo la tua libreria principale!
 import rankings 
@@ -31,17 +32,35 @@ class RankingCommands(commands.Cog):
         async with database_utils.pool.acquire() as conn:
             rows = await conn.fetch("SELECT DISTINCT player_name FROM WorldRecords")
             hof_rows = await conn.fetch("SELECT primo, secondo, terzo FROM tourney_hof")
-        
-        main_names = {database_utils.get_main_name(row['player_name']) for row in rows}
-        main_names.update(database_utils.ALIASES_CACHE.values())
-        
-        # Aggiungiamo anche i vincitori dei tornei ai suggerimenti!
+
+        # Dizionario con chiave minuscola per evitare duplicati (es. myyv vs Myyv)
+        main_names_map = {}
+
+        def add_resolved(name: str):
+            if not name:
+                return
+            resolved = database_utils.get_main_name(name.strip())
+            key = resolved.lower()
+            if key not in main_names_map:
+                main_names_map[key] = resolved
+
+        for row in rows:
+            add_resolved(row['player_name'])
+
+        # Risolviamo anche tutti i target della cache fino al nome finale
+        for val in database_utils.ALIASES_CACHE.values():
+            add_resolved(val)
+
         for r in hof_rows:
-            main_names.add(database_utils.get_main_name(r['primo']))
-            main_names.add(database_utils.get_main_name(r['secondo']))
-            main_names.add(database_utils.get_main_name(r['terzo']))
-            
-        choices = [app_commands.Choice(name=name, value=name) for name in main_names if not current_lower or current_lower in name.lower()]
+            add_resolved(r['primo'])
+            add_resolved(r['secondo'])
+            add_resolved(r['terzo'])
+
+        choices = [
+            app_commands.Choice(name=name, value=name)
+            for name in main_names_map.values()
+            if not current_lower or current_lower in name.lower()
+        ]
         return sorted(choices, key=lambda x: x.name.lower())[:25]
 
     # --- COMANDI ADMIN SETUP ---
@@ -85,7 +104,7 @@ class RankingCommands(commands.Cog):
                 ORDER BY LOWER(r1.build_name) ASC
             """
             for row in await conn.fetch(query):
-                if database_utils.get_main_name(row['player_name']) == player_norm:
+                if database_utils.get_main_name(row['player_name']).lower() == player_norm.lower():
                     records.append(f"▸ Build: **{row['build_name']}** ⸻ `{row['time']}s`")
                         
         count = len(records)
